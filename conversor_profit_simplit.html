@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Conversor Profit → Simplit</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --border: #dde1e6;
+    --text: #1f2430;
+    --muted: #6b7280;
+    --accent: #b3131c; /* coca-cola-ish red, nod to his kiosk work */
+    --accent-dark: #8c0f16;
+    --ok-bg: #e8f7ee;
+    --ok-text: #157347;
+    --warn-bg: #fdecea;
+    --warn-text: #a3221b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 24px;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .subtitle { color: var(--muted); margin-bottom: 24px; font-size: 14px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 12px 0; }
+  .step-label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); font-weight: 700; margin-bottom: 4px; }
+  .drop {
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    padding: 18px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .drop:hover, .drop.drag { border-color: var(--accent); background: #fff7f7; }
+  .drop.filled { border-color: var(--ok-text); background: var(--ok-bg); color: var(--ok-text); font-weight: 600; }
+  input[type=file] { display: none; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .row > div { flex: 1; min-width: 280px; }
+  button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 11px 20px;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s;
+  }
+  button:hover { background: var(--accent-dark); }
+  button:disabled { background: #c9ccd1; cursor: not-allowed; }
+  .toolbar { display: flex; align-items: center; gap: 14px; margin-top: 16px; flex-wrap: wrap; }
+  .checkbox-line { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
+  .summary { display: flex; gap: 12px; flex-wrap: wrap; margin: 14px 0; }
+  .pill { padding: 8px 14px; border-radius: 20px; font-size: 13px; font-weight: 600; }
+  .pill.total { background: #eef1f5; color: var(--text); }
+  .pill.ok { background: var(--ok-bg); color: var(--ok-text); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn-text); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 10px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+  th { background: #fafbfc; font-weight: 700; position: sticky; top: 0; }
+  tr.unmatched { background: var(--warn-bg); }
+  tr.unmatched td { color: var(--warn-text); }
+  .table-scroll { max-height: 420px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+  .source-tag { display: inline-block; background: #eef1f5; color: var(--muted); border-radius: 5px; padding: 1px 7px; font-size: 11px; margin-right: 6px; }
+  .empty-note { color: var(--muted); font-size: 13px; padding: 14px; text-align: center; }
+  .footer-note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .error-box { background: var(--warn-bg); color: var(--warn-text); border-radius: 8px; padding: 12px 14px; font-size: 13px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Conversor NE Profit → Formato Simplit</h1>
+  <div class="subtitle">Sube la nota de entrega exportada de Profit K8 y tu archivo de mapeo (el que tiene la hoja MAPEO). La herramienta hace el cruce automáticamente.</div>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <div class="step-label">Paso 1</div>
+        <h2>Nota de entrega (Profit K8)</h2>
+        <div class="drop" id="dropProfit">
+          Arrastra el .xlsx aquí o haz clic para elegirlo
+          <input type="file" id="fileProfit" accept=".xlsx,.xls">
+        </div>
+      </div>
+      <div>
+        <div class="step-label">Paso 2</div>
+        <h2>Archivo de mapeo (convertidor)</h2>
+        <div class="drop" id="dropMapeo">
+          Arrastra el .xlsx aquí o haz clic para elegirlo
+          <input type="file" id="fileMapeo" accept=".xlsx,.xls">
+        </div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <button id="btnProcess" disabled>Procesar</button>
+      <label class="checkbox-line">
+        <input type="checkbox" id="chkConsolidar">
+        Sumar cantidades si un código se repite
+      </label>
+    </div>
+    <div id="errorBox"></div>
+  </div>
+
+  <div class="card" id="resultsCard" style="display:none;">
+    <h2>Resultado</h2>
+    <div class="summary" id="summaryPills"></div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Origen</th>
+            <th>Código Profit</th>
+            <th>Producto (Profit)</th>
+            <th>Cant.</th>
+            <th>Cód. Simplit</th>
+            <th>Nombre Simplit</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody"></tbody>
+      </table>
+    </div>
+    <div class="toolbar">
+      <button id="btnDownload">Descargar Excel para Simplit</button>
+      <button id="btnDownloadPendientes" style="background:#6b7280;">Descargar pendientes de mapeo</button>
+    </div>
+    <div class="footer-note">El primer botón genera el archivo listo para subir directo a Simplit (hoja única "Inventario", formato exacto). El segundo es solo para tu referencia, con los productos que faltan en tu MAPEO — no lo subas a Simplit.</div>
+  </div>
+</div>
+
+<script>
+let profitWB = null, mapeoWB = null;
+let lastMatched = [], lastUnmatched = [];
+
+function setupDrop(dropId, inputId, onLoaded) {
+  const drop = document.getElementById(dropId);
+  const input = document.getElementById(inputId);
+  drop.addEventListener('click', () => input.click());
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+  drop.addEventListener('drop', e => {
+    e.preventDefault();
+    drop.classList.remove('drag');
+    if (e.dataTransfer.files.length) {
+      input.files = e.dataTransfer.files;
+      handleFile(input.files[0], drop, onLoaded);
+    }
+  });
+  input.addEventListener('change', () => {
+    if (input.files.length) handleFile(input.files[0], drop, onLoaded);
+  });
+}
+
+function handleFile(file, dropEl, onLoaded) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const wb = XLSX.read(data, { type: 'array' });
+      onLoaded(wb);
+      dropEl.textContent = '✓ ' + file.name;
+      dropEl.classList.add('filled');
+      checkReady();
+    } catch (err) {
+      showError('No se pudo leer "' + file.name + '": ' + err.message);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function checkReady() {
+  document.getElementById('btnProcess').disabled = !(profitWB && mapeoWB);
+}
+
+function showError(msg) {
+  document.getElementById('errorBox').innerHTML = '<div class="error-box">' + msg + '</div>';
+}
+function clearError() {
+  document.getElementById('errorBox').innerHTML = '';
+}
+
+setupDrop('dropProfit', 'fileProfit', wb => { profitWB = wb; });
+setupDrop('dropMapeo', 'fileMapeo', wb => { mapeoWB = wb; });
+
+// Normaliza un código quitando todo lo que no sea dígito y los ceros a la izquierda
+function normalizeCode(raw) {
+  if (raw === null || raw === undefined) return '';
+  let s = String(raw).trim().replace(/[^0-9]/g, '');
+  s = s.replace(/^0+/, '');
+  return s || '0';
+}
+
+function isDigitCode(v) {
+  if (v === null || v === undefined) return false;
+  const s = String(v).trim();
+  return /^0*\d{4,}$/.test(s);
+}
+
+function buildMapeoIndex(wb) {
+  // Busca la hoja MAPEO (o la primera hoja cuyo encabezado contenga "código")
+  let sheetName = wb.SheetNames.find(n => n.toLowerCase().includes('mapeo'));
+  if (!sheetName) sheetName = wb.SheetNames[0];
+  const sheet = wb.Sheets[sheetName];
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null });
+
+  // Encuentra la fila de encabezado (columna A contiene "código")
+  let headerRow = -1;
+  for (let i = 0; i < Math.min(rows.length, 15); i++) {
+    const a = rows[i][0];
+    if (a && String(a).toLowerCase().includes('c') && String(a).toLowerCase().includes('digo')) {
+      headerRow = i;
+      break;
+    }
+  }
+  if (headerRow === -1) headerRow = 0;
+
+  const index = new Map();
+  for (let i = headerRow + 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row || row[0] === null || row[0] === undefined || String(row[0]).trim() === '') continue;
+    const codigoProfit = row[0];
+    const nombreSimplit = row[2] !== undefined && row[2] !== null && String(row[2]).trim() !== '' ? row[2] : row[1];
+    const codSimplit = row[4];
+    if (!codSimplit || String(codSimplit).trim() === '') continue;
+    const key = normalizeCode(codigoProfit);
+    index.set(key, { codSimplit: String(codSimplit).trim(), nombreSimplit: nombreSimplit ? String(nombreSimplit).trim() : '' });
+  }
+  return index;
+}
+
+function extractProfitLines(wb) {
+  const lines = [];
+  for (const sheetName of wb.SheetNames) {
+    const sheet = wb.Sheets[sheetName];
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null });
+
+    // encuentra fila de encabezado "CODIGO"
+    let headerRow = -1;
+    for (let i = 0; i < rows.length; i++) {
+      const a = rows[i][0];
+      if (a && String(a).trim().toUpperCase() === 'CODIGO') { headerRow = i; break; }
+    }
+    if (headerRow === -1) continue; // esta hoja no tiene formato de NE, se ignora
+
+    // etiqueta de origen: número de NE si está disponible
+    let neLabel = sheetName;
+    for (let i = headerRow; i < Math.min(rows.length, headerRow + 30); i++) {
+      const a = rows[i][0];
+      if (a && String(a).trim().toUpperCase() === 'NOTA DE ENTREGA') {
+        neLabel = 'NE ' + rows[i][1];
+        break;
+      }
+    }
+
+    // busca primera fila de datos (columna A es un código numérico largo)
+    let dataStart = -1;
+    for (let i = headerRow + 1; i < rows.length; i++) {
+      if (isDigitCode(rows[i][0])) { dataStart = i; break; }
+    }
+    if (dataStart === -1) continue;
+
+    for (let i = dataStart; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row || !isDigitCode(row[0])) break; // termina el bloque de productos
+      const codigo = row[0];
+      const nombre = row[2];
+      const cantidad = row[4];
+      lines.push({
+        origen: neLabel,
+        codigoProfit: String(codigo).trim(),
+        nombreProfit: nombre ? String(nombre).trim() : '',
+        cantidad: typeof cantidad === 'number' ? cantidad : parseFloat(cantidad) || 0
+      });
+    }
+  }
+  return lines;
+}
+
+document.getElementById('btnProcess').addEventListener('click', () => {
+  clearError();
+  try {
+    const mapeoIndex = buildMapeoIndex(mapeoWB);
+    const lines = extractProfitLines(profitWB);
+
+    if (lines.length === 0) {
+      showError('No se encontraron líneas de producto en el archivo de Profit. Verifica que sea el export directo de la nota de entrega.');
+      return;
+    }
+
+    const consolidar = document.getElementById('chkConsolidar').checked;
+    let matched = [];
+    let unmatched = [];
+
+    lines.forEach(line => {
+      const key = normalizeCode(line.codigoProfit);
+      const found = mapeoIndex.get(key);
+      if (found) {
+        matched.push({ ...line, codSimplit: found.codSimplit, nombreSimplit: found.nombreSimplit });
+      } else {
+        unmatched.push(line);
+      }
+    });
+
+    if (consolidar) {
+      const byCode = new Map();
+      matched.forEach(m => {
+        if (byCode.has(m.codSimplit)) {
+          byCode.get(m.codSimplit).cantidad += m.cantidad;
+        } else {
+          byCode.set(m.codSimplit, { ...m });
+        }
+      });
+      matched = Array.from(byCode.values());
+    }
+
+    lastMatched = matched;
+    lastUnmatched = unmatched;
+    renderResults(matched, unmatched);
+  } catch (err) {
+    showError('Ocurrió un error procesando los archivos: ' + err.message);
+  }
+});
+
+function renderResults(matched, unmatched) {
+  document.getElementById('resultsCard').style.display = 'block';
+  const pills = document.getElementById('summaryPills');
+  pills.innerHTML =
+    '<div class="pill total">' + (matched.length + unmatched.length) + ' líneas leídas</div>' +
+    '<div class="pill ok">' + matched.length + ' mapeadas correctamente</div>' +
+    (unmatched.length ? '<div class="pill warn">' + unmatched.length + ' sin mapeo — revisar</div>' : '');
+
+  const tbody = document.getElementById('resultsBody');
+  tbody.innerHTML = '';
+
+  matched.forEach(m => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td><span class="source-tag">' + esc(m.origen) + '</span></td>' +
+      '<td>' + esc(m.codigoProfit) + '</td>' +
+      '<td>' + esc(m.nombreProfit) + '</td>' +
+      '<td>' + esc(m.cantidad) + '</td>' +
+      '<td>' + esc(m.codSimplit) + '</td>' +
+      '<td>' + esc(m.nombreSimplit) + '</td>';
+    tbody.appendChild(tr);
+  });
+
+  unmatched.forEach(u => {
+    const tr = document.createElement('tr');
+    tr.className = 'unmatched';
+    tr.innerHTML =
+      '<td><span class="source-tag">' + esc(u.origen) + '</span></td>' +
+      '<td>' + esc(u.codigoProfit) + '</td>' +
+      '<td>' + esc(u.nombreProfit) + '</td>' +
+      '<td>' + esc(u.cantidad) + '</td>' +
+      '<td colspan="2">⚠ No está en MAPEO — agrégalo y vuelve a procesar</td>';
+    tbody.appendChild(tr);
+  });
+}
+
+function esc(v) {
+  if (v === null || v === undefined) return '';
+  return String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+document.getElementById('btnDownload').addEventListener('click', () => {
+  // Formato EXACTO que exige Simplit al seleccionar el archivo para carga masiva:
+  // una sola hoja llamada "Inventario", columnas: Código | Nombre | Existencia Actual | Existencia Nueva*
+  const wb = XLSX.utils.book_new();
+  const rows = [['Código', 'Nombre', 'Existencia Actual', 'Existencia Nueva*']];
+  lastMatched.forEach(m => {
+    rows.push([m.codSimplit, m.nombreSimplit, null, m.cantidad]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 14 }, { wch: 42 }, { wch: 16 }, { wch: 16 }];
+  XLSX.utils.book_append_sheet(wb, ws, 'Inventario');
+
+  const today = new Date();
+  const fname = 'Carga_Simplit_' + today.toISOString().slice(0,10) + '.xlsx';
+  XLSX.writeFile(wb, fname);
+});
+
+document.getElementById('btnDownloadPendientes').addEventListener('click', () => {
+  if (!lastUnmatched.length) {
+    alert('No hay productos pendientes de mapeo en este resultado.');
+    return;
+  }
+  const wb = XLSX.utils.book_new();
+  const rows = [['CODIGO PROFIT', 'NOMBRE PROFIT', 'CANTIDAD', 'ORIGEN']];
+  lastUnmatched.forEach(u => {
+    rows.push([u.codigoProfit, u.nombreProfit, u.cantidad, u.origen]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 20 }, { wch: 42 }, { wch: 10 }, { wch: 14 }];
+  XLSX.utils.book_append_sheet(wb, ws, 'SIN MAPEAR');
+
+  const today = new Date();
+  const fname = 'Pendientes_mapeo_' + today.toISOString().slice(0,10) + '.xlsx';
+  XLSX.writeFile(wb, fname);
+});
+
+</script>
+</body>
+</html>
